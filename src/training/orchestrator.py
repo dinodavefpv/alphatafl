@@ -12,6 +12,27 @@ from src.training.inference_server import inference_server_main
 
 # On Windows, spawn is default. Queues must be created in parent before spawning.
 
+SERVER_READY_TIMEOUT_S = 120
+
+
+def wait_for_server_ready(ready_event, process, timeout=SERVER_READY_TIMEOUT_S):
+    """Block until the inference server sets ready_event.
+
+    Returns True when ready, False on timeout. Raises RuntimeError if the
+    server process exits before becoming ready (e.g. a crash during import).
+    """
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if ready_event.wait(timeout=0.1):
+            return True
+        if process is not None and hasattr(process, "is_alive") and not process.is_alive():
+            if ready_event.is_set():
+                return True
+            raise RuntimeError(
+                f"Inference server exited before becoming ready "
+                f"(exitcode={getattr(process, 'exitcode', None)})")
+    return False
+
 def init_worker():
     # Ignore keyboard interrupt in workers, let parent CLI handle it cleanly
     signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -131,15 +152,20 @@ class Orchestrator:
                 print(f"[Orchestrator] SHM creation failed: {e}, disabling")
                 self.use_shm = False
         
+        ready_event = mp.Event()
         self.inference_server_process = mp.Process(
             target=inference_server_main,
-            args=(self.inference_queue, self.response_queues, self.model_path, self.inference_stop_event),
+            args=(self.inference_queue, self.response_queues, self.model_path,
+                  self.inference_stop_event, ready_event),
             daemon=False
         )
         self.inference_server_process.start()
         print(f"[Orchestrator] Inference server started (PID {self.inference_server_process.pid})")
-        # Brief delay to let server initialize model
-        time.sleep(2)
+        # Wait until the model is loaded and warmed up (several seconds: torch
+        # import + CUDA init) instead of guessing with a fixed sleep.
+        if not wait_for_server_ready(ready_event, self.inference_server_process):
+            print("[Orchestrator] Warning: inference server not ready after "
+                  f"{SERVER_READY_TIMEOUT_S}s; workers will wait on their requests")
             
     def start(self):
         if not self.is_running:

@@ -19,6 +19,7 @@ if BUILD_DIR not in sys.path:
 
 import alphatafl_engine as engine
 from src.training.inference_server import inference_server_main
+from ._server_helper import start_server
 from src.model.network import AlphaTaflNet
 
 
@@ -27,18 +28,12 @@ def inference_server_custom_timeout():
     """Start a local inference server with custom timeout for testing."""
     inference_queue = mp.Queue()
     response_queues = [mp.Queue()]
-    stop_event = mp.Event()
 
     os.environ["ALPHATAFL_INFERENCE_TIMEOUT_MS"] = "0"  # immediate flush
     os.environ["ALPHATAFL_INFERENCE_MAX_BATCH"] = "16"
 
-    proc = mp.Process(
-        target=inference_server_main,
-        args=(inference_queue, response_queues, "models/current_best.pt", stop_event),
-        daemon=False
-    )
-    proc.start()
-    time.sleep(2)
+    # Blocks until the model is loaded and warmed up (no fixed sleep)
+    proc, stop_event = start_server(inference_queue, response_queues, "models/current_best.pt")
 
     yield inference_queue, response_queues, stop_event, proc
 

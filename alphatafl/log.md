@@ -1,5 +1,12 @@
 # AlphaTafl Wiki Log
 
+## [2026-11-13] Fix | Inference server ready signal (flaky tests)
+
+- **Cause:** server startup measured at 3–4 s (`import torch` ≈ 2–3 s, then model load + first forward), but the orchestrator and five test setups slept a fixed 2 s and then allowed 5 s (2 s in `test_phase5`) for the first reply. `test_custom_timeout_zero` also required the first reply in < 0.5 s while it paid for the cold first forward. Under load this produced random failures in `test_hot_reload_detect`, `test_custom_timeout_zero`, `test_hot_reload_no_reload`.
+- **Fix:** `inference_server_main(..., ready_event=None)` runs a warm-up forward, then sets `ready_event`. `Orchestrator._start_inference_server` waits on it via `wait_for_server_ready()` instead of `time.sleep(2)`. New `tests/python/_server_helper.py` (`start_server` / `stop_server`) replaces the fixed sleeps in `test_inference.py`, `test_phase3.py`, `test_phase5.py`, `_phase5_e2e_helper.py`.
+- **Verification:** full Python suite 4/4 clean runs (79 passed, 2 skipped). Under an artificial 24-process CPU load: one clean run; one run had a failure in `test_feature_flag_fallback` (no inference server involved — a full single-leaf game in a subprocess) and was cut off by the run timeout before reporting details. It did not reproduce in 2 isolated runs under load or 24 parallel runs of the same game code. Cause unknown; not addressed here.
+- **Docs:** `docs/training/inference_server.md` (Lifecycle).
+
 ## [2026-11-13] Fix | SHM handle leak; GIL handling measured
 
 - **SHM leak:** `self_play_game_batched` opened three `SharedMemory` handles per game and never closed them. Added `open_worker_shm()` / `close_worker_shm()` in `self_play.py`; handles are closed in a `finally` around the move loop, and a partial open failure closes what it opened. New `tests/python/test_shm_handles.py` (4 tests, incl. handles closed when search raises).

@@ -20,6 +20,7 @@ if BUILD_DIR not in sys.path:
 
 import alphatafl_engine as engine
 from src.training.inference_server import inference_server_main
+from ._server_helper import start_server
 from src.model.network import AlphaTaflNet
 from src.training.trainer import Trainer
 
@@ -31,7 +32,6 @@ class TestK5HotReload:
         """Server detects mtime change and reloads within one batch cycle."""
         inference_queue = mp.Queue()
         response_queue = mp.Queue()
-        stop_event = mp.Event()
         
         # Create a temporary model file
         model_path = "models/test_hot_reload.pt"
@@ -39,13 +39,8 @@ class TestK5HotReload:
         torch.save(model.state_dict(), model_path)
         original_mtime = os.path.getmtime(model_path)
         
-        proc = mp.Process(
-            target=inference_server_main,
-            args=(inference_queue, [response_queue], model_path, stop_event),
-            daemon=False
-        )
-        proc.start()
-        time.sleep(2)
+        # Blocks until the model is loaded and warmed up (no fixed sleep)
+        proc, stop_event = start_server(inference_queue, [response_queue], model_path)
         
         try:
             # Send a request to ensure server is running
@@ -92,15 +87,9 @@ class TestK5HotReload:
         
         inference_queue = mp.Queue()
         response_queue = mp.Queue()
-        stop_event = mp.Event()
         
-        proc = mp.Process(
-            target=inference_server_main,
-            args=(inference_queue, [response_queue], model_path, stop_event),
-            daemon=False
-        )
-        proc.start()
-        time.sleep(2)
+        # Blocks until the model is loaded and warmed up (no fixed sleep)
+        proc, stop_event = start_server(inference_queue, [response_queue], model_path)
         
         try:
             # Send multiple requests without changing the model

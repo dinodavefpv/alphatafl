@@ -33,6 +33,7 @@
 - [test_profile.cpp](../tests/cpp/test_profile.cpp): C++ profiling tests (`NodeMemoryFootprint` and `MctsMemoryGrowth`).
 
 ## Recent Updates
+- **2026-11-13**: Inference server now signals readiness (`ready_event`, after warm-up); orchestrator and tests wait on it instead of sleeping 2 s, fixing flaky server tests. Updated [Inference Server](./docs/training/inference_server.md).
 - **2026-11-13**: Fixed per-game SHM handle leak in batched self-play; `InferenceEngine.evaluate` releases the GIL, `MCTS.search` intentionally keeps it (measured). Updated [Python Bindings](./docs/api/bindings.md), [Self-Play](./docs/training/self_play.md).
 - **2026-11-13**: Test suite no longer deletes real `models/alphatafl_v*.pt`; versioned checkpoints now live next to `model_path` (`Trainer.checkpoint_dir`). Updated [Training Loop](./docs/training/training_loop.md).
 - **2026-11-12**: Checkpoint safety — atomic, ordered checkpoint writes (`src/training/checkpoint.py`), unloadable `current_best.pt` backed up instead of overwritten, hot-reload fixed under `torch.compile`. Updated [Training Loop](./docs/training/training_loop.md), [Inference Server](./docs/training/inference_server.md), [Architecture](./docs/architecture/README.md).

@@ -19,6 +19,7 @@ if BUILD_DIR not in sys.path:
 
 import alphatafl_engine as engine
 from src.training.inference_server import inference_server_main
+from ._server_helper import start_server
 from src.model.network import AlphaTaflNet
 
 
@@ -27,15 +28,9 @@ def inference_server_setup():
     """Start a local inference server for testing."""
     inference_queue = mp.Queue()
     response_queues = [mp.Queue()]
-    stop_event = mp.Event()
     
-    proc = mp.Process(
-        target=inference_server_main,
-        args=(inference_queue, response_queues, "models/current_best.pt", stop_event),
-        daemon=False
-    )
-    proc.start()
-    time.sleep(2)  # Let server load model
+    # Blocks until the model is loaded and warmed up (no fixed sleep)
+    proc, stop_event = start_server(inference_queue, response_queues, "models/current_best.pt")
     
     yield inference_queue, response_queues, stop_event, proc
     
@@ -144,15 +139,8 @@ class TestK4BatchedSelfPlay:
         
         # Start a mini inference server in a thread
         import threading
-        stop_event = threading.Event()
         
-        server_thread = threading.Thread(
-            target=inference_server_main,
-            args=(inference_queue, [response_queue], "models/current_best.pt", stop_event),
-            daemon=True
-        )
-        server_thread.start()
-        time.sleep(2)
+        server_thread, stop_event = start_server(inference_queue, [response_queue], "models/current_best.pt", in_thread=True)
         
         try:
             from self_play import self_play_game_batched

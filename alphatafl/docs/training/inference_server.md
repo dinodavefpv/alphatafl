@@ -40,7 +40,8 @@ When `ALPHATAFL_COMPILE=1` and PyTorch >= 2.0, `base_model` is wrapped with `tor
 
 ## Lifecycle
 
-- **Start**: CLI creates queues, spawns server process, waits for confirmation, then spawns workers.
+- **Start**: the orchestrator creates queues, spawns the server process with a `ready_event`, and blocks in `wait_for_server_ready()` (`src/training/orchestrator.py`) until the server sets it, then spawns workers. The server sets `ready_event` only after loading the model, applying `torch.compile` (if enabled) and running one warm-up forward pass, so the first real request does not pay for CUDA/cuDNN setup. Startup measured 3–4 s (mostly `import torch`). `wait_for_server_ready()` raises if the server process exits first and gives up with a warning after `SERVER_READY_TIMEOUT_S` (120 s).
+- **Tests**: `tests/python/_server_helper.py` provides `start_server()` / `stop_server()`, which start the server as a process or thread and wait on the same ready signal.
 - **Stop**: CLI signals `stop_event`. Server exits main loop. Workers receive `EOFError` on response queues and exit.
 - **Error handling**: On forward pass failure, zero tensors are returned to workers as fallback.
 

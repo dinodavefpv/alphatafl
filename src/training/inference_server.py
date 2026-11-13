@@ -71,7 +71,8 @@ def _write_shm_results(wid, n_states, policies_slice, values_slice, shm_policies
     return True
 
 
-def inference_server_main(inference_queue, response_queues, model_path, stop_event):
+def inference_server_main(inference_queue, response_queues, model_path, stop_event,
+                          ready_event=None):
     """
     GPU Inference Server main loop.
 
@@ -82,6 +83,11 @@ def inference_server_main(inference_queue, response_queues, model_path, stop_eve
         response_queues: list[mp.Queue] indexed by worker_id
         model_path: path to current_best.pt
         stop_event: mp.Event to signal shutdown
+        ready_event: optional Event, set once the model is loaded (and compiled,
+            if enabled) and a warm-up forward pass has run, so the first real
+            request is not charged for startup. Startup takes several seconds
+            (importing torch, CUDA init), so callers should wait on this rather
+            than sleep.
     """
     timeout_ms = float(os.environ.get("ALPHATAFL_INFERENCE_TIMEOUT_MS", "1"))
     max_batch = int(os.environ.get("ALPHATAFL_INFERENCE_MAX_BATCH", "256"))
@@ -118,6 +124,16 @@ def inference_server_main(inference_queue, response_queues, model_path, stop_eve
 
     if use_shm:
         print("[InferenceServer] Shared memory transport enabled")
+
+    # Warm-up: the first forward pays for CUDA context/cuDNN setup (and
+    # torch.compile tracing); do it before reporting ready.
+    try:
+        with torch.inference_mode():
+            model(torch.zeros((1, 14, 11, 11), dtype=torch.float32, device=device))
+    except Exception as e:
+        print(f"[InferenceServer] Warm-up forward failed: {e}")
+    if ready_event is not None:
+        ready_event.set()
 
     # Lazy-init caches for SHM handles
     shm_inputs = {}

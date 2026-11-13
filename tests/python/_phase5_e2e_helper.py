@@ -14,6 +14,8 @@ sys.path.insert(0, os.path.join(PROJECT_ROOT, 'build', 'Release'))
 sys.path.insert(0, PROJECT_ROOT)
 
 from src.training.inference_server import inference_server_main
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _server_helper import start_server
 from self_play import self_play_game_batched
 import torch
 import multiprocessing as mp
@@ -24,14 +26,8 @@ def main():
     response_queue = mp.Queue()
     replay_queue = mp.Queue()
 
-    stop_event = mp.Event()
-    proc = mp.Process(
-        target=inference_server_main,
-        args=(inference_queue, [response_queue], "models/current_best.pt", stop_event),
-        daemon=False
-    )
-    proc.start()
-    time.sleep(2)
+    # Blocks until the model is loaded and warmed up (no fixed sleep)
+    proc, stop_event = start_server(inference_queue, [response_queue], "models/current_best.pt")
 
     try:
         print("[E2E] Starting self_play_game_batched...")
